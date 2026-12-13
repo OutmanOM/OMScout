@@ -11,11 +11,24 @@ if (!$Root) {   # launched with irm ... | iex
 }
 $TargetFile = Join-Path $Root 'targets.json'
 
-# Edit this list. Find IDs with: winget search <name>
+# My apps. 'store:' entries open a Microsoft Store search.
 $Apps = [ordered]@{
-  'Google Chrome'='Google.Chrome'; 'Firefox'='Mozilla.Firefox'; '7-Zip'='7zip.7zip'
-  'VLC'='VideoLAN.VLC'; 'Notepad++'='Notepad++.Notepad++'; 'VS Code'='Microsoft.VisualStudioCode'
-  'Discord'='Discord.Discord'; 'Steam'='Valve.Steam'
+  'Google Chrome'='Google.Chrome'; 'Discord'='Discord.Discord'; 'Unigram'='store:Unigram'
+  'LocalSend'='LocalSend.LocalSend'; 'Quick Share'='Google.QuickShare'; 'ChatGPT'='OpenAI.ChatGPT'
+  'Claude'='Anthropic.Claude'; 'Pinokio'='pinokiocomputer.pinokio'; 'VS Code'='Microsoft.VisualStudioCode'
+  'Visual Studio 2026'='Microsoft.VisualStudio.Community'; 'Git'='Git.Git'; 'GitHub CLI'='GitHub.cli'
+  'Python 3.13'='Python.Python.3.13'; 'Miniforge3'='CondaForge.Miniforge3'; 'Rustup'='Rustlang.Rustup'
+  'Inno Setup'='JRSoftware.InnoSetup'; 'Windows Terminal'='Microsoft.WindowsTerminal'; 'PowerToys'='Microsoft.PowerToys'
+  '7-Zip'='7zip.7zip'; 'WinRAR'='RARLab.WinRAR'; 'AOMEI Partition'='AOMEI.PartitionAssistant'
+  'SumatraPDF'='SumatraPDF.SumatraPDF'; 'PDFelement'='Wondershare.PDFelement.12'; 'TranslucentTB'='CharlesMilette.TranslucentTB'
+  'TaskSlinger'='TaskSlinger.TaskSlinger'; 'WinDynamicDesktop'='t1m0thyj.WinDynamicDesktop'; 'Smart Widgets'='store:Smart Widgets'
+  'Folder Feather'='store:Folder Feather'; 'Peek Preview'='store:Peek Preview'; 'EasyScan'='store:EasyScan PDF'
+  'VLC'='VideoLAN.VLC'; 'Spotify'='store:Spotify'; 'Nuvio'='NuvioMedia.NuvioDesktop'
+  'Steam'='Valve.Steam'; 'Rockstar Launcher'='RockstarGames.Launcher'; 'ArtCraft Launcher'='ArtCraft.CraftLauncher'
+  'AutoHotkey'='AutoHotkey.AutoHotkey'; 'Blender'='BlenderFoundation.Blender'; 'HandBrake'='HandBrake.HandBrake'
+  'LibreOffice'='TheDocumentFoundation.LibreOffice'; 'Java 8 Runtime'='Oracle.JavaRuntimeEnvironment'; '.NET SDK 8'='Microsoft.DotNet.SDK.8'
+  '.NET Desktop 9'='Microsoft.DotNet.DesktopRuntime.9'; 'Malwarebytes'='Malwarebytes.Malwarebytes'; 'Recuva'='Piriform.Recuva'
+  'VirtualBox'='Oracle.VirtualBox'; 'WSA-Next'='wesmar.WSA-Next'
 }
 
 function Run-Task($code) {   # runs in its own window so the app doesn't freeze
@@ -44,11 +57,19 @@ $form.Controls.AddRange(@($body,$nav,$banner))
 
 # Apps
 $t = New-Tab 'Apps'
-$list = New-Object Windows.Forms.CheckedListBox -Property @{Left=20; Top=20; Width=350; Height=300; CheckOnClick=$true}
+$list = New-Object Windows.Forms.CheckedListBox -Property @{Left=20; Top=16; Width=750; Height=350; CheckOnClick=$true; MultiColumn=$true; ColumnWidth=245}
 $Apps.Keys | ForEach-Object { [void]$list.Items.Add($_) }
 $t.Controls.Add($list)
-Add-Button $t 'Install selected apps' 400 20 {
-  $cmd = foreach ($n in $list.CheckedItems) { "winget install -e --id '$($Apps[$n])' --accept-source-agreements --accept-package-agreements" }
+Add-Button $t 'Select / clear all' 20 385 {
+  $on = $list.CheckedItems.Count -lt $list.Items.Count
+  for ($n = 0; $n -lt $list.Items.Count; $n++) { $list.SetItemChecked($n, $on) }
+}
+Add-Button $t 'Install selected apps' 270 385 {
+  $cmd = foreach ($n in $list.CheckedItems) {
+    $id = $Apps[$n]
+    if ($id -like 'store:*') { "Start-Process 'ms-windows-store://search/?query=$([uri]::EscapeDataString($id.Substring(6)))'; Read-Host 'Install $n from the Store, then press Enter'" }
+    else { "winget install -e --id '$id' --accept-source-agreements --accept-package-agreements" }
+  }
   if ($cmd) { Run-Task ($cmd -join "`n") }
 }
 
@@ -111,7 +132,7 @@ Add-Button $t 'Delete temporary files' 20 70 {
 Add-Button $t 'Flush DNS cache' 20 120 { Run-Task 'ipconfig /flushdns' }
 
 # Laptop score: 2026 mainstream baseline
-$t = New-Tab 'Laptop score'
+$t = New-Tab 'Score'
 $targets = [ordered]@{ 'CPU cores'=8; 'RAM (GB)'=16; 'Storage (GB)'=512 }
 if (Test-Path $TargetFile) {
   $saved = Get-Content $TargetFile -Raw | ConvertFrom-Json
@@ -241,6 +262,290 @@ Add-Button $t 'Check this laptop' 500 62 {
   }
 }
 
+# Installers from the programes folder
+$t = New-Tab 'Installers'
+$found = Get-PSDrive -PSProvider FileSystem | ForEach-Object { Join-Path $_.Root 'programes' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+$pathLabel = New-Object Windows.Forms.Label -Property @{Left=20; Top=12; Width=750; Height=22}
+$files = New-Object Windows.Forms.CheckedListBox -Property @{Left=20; Top=38; Width=750; Height=330; CheckOnClick=$true; MultiColumn=$true; ColumnWidth=370}
+$t.Controls.AddRange(@($pathLabel,$files))
+function Show-Installers($dir) {
+  $script:progDir = $dir; $files.Items.Clear()
+  if (!$dir) { $pathLabel.Text = 'No programes folder found. Choose it below.'; return }
+  $pathLabel.Text = $dir
+  Get-ChildItem -LiteralPath $dir -File | Where-Object { $_.Extension -in '.exe','.msi' -and $_.Name -notmatch 'crack|keygen|luatools|st-setup|r-?studio' } |
+    ForEach-Object { [void]$files.Items.Add($_.Name) }
+}
+Add-Button $t 'Choose folder' 20 385 {
+  $d = New-Object Windows.Forms.FolderBrowserDialog
+  if ($d.ShowDialog() -eq 'OK') { Show-Installers $d.SelectedPath }
+}
+Add-Button $t 'Install ticked files' 290 385 {
+  $cmd = foreach ($f in $files.CheckedItems) {
+    $q = (Join-Path $script:progDir $f).Replace("'","''")
+    if ($f -like '*.msi') { "Start-Process msiexec -ArgumentList '/i `"$q`" /passive' -Wait" }
+    else { "Start-Process -FilePath '$q' -Wait" }
+  }
+  if ($cmd) { Run-Task (($cmd -join "`n") + "`n'Finished.'") }
+}
+Show-Installers $found
+
+# Settings backup / restore and account picture
+$t = New-Tab 'My setup'
+$AppPaths = @'
+$apps = [ordered]@{
+  VSCode="$env:APPDATA\Code\User"; VLC="$env:APPDATA\vlc"; SumatraPDF="$env:LOCALAPPDATA\SumatraPDF"
+  Terminal="$env:LOCALAPPDATA\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState"
+  HandBrake="$env:APPDATA\HandBrake"; Blender="$env:APPDATA\Blender Foundation\Blender"
+  LibreOffice="$env:APPDATA\LibreOffice\4\user"
+  TranslucentTB="$env:LOCALAPPDATA\Packages\28017CharlesMilette.TranslucentTB_v826wp6bftszj\RoamingState"
+}
+'@
+function Start-Settings($body) {
+  $d = New-Object Windows.Forms.FolderBrowserDialog -Property @{Description='Choose your settings folder on the external drive'}
+  if ($d.ShowDialog() -ne 'OK' -or !(Confirm 'Have you closed the apps whose settings you are copying?')) { return }
+  Run-Task ("`$B = '$($d.SelectedPath.Replace("'","''"))'`n" + $AppPaths + "`n" + $body)
+}
+Add-Button $t 'Back up my settings' 20 20 {
+  Start-Settings @'
+foreach ($a in $apps.Keys) {
+  if (Test-Path $apps[$a]) { New-Item "$B\$a" -ItemType Directory -Force | Out-Null; Copy-Item "$($apps[$a])\*" "$B\$a" -Recurse -Force; "Saved $a" }
+  else { "Not found: $a" }
+}
+reg export "HKCU\Software\7-Zip" "$B\7zip.reg" /y
+reg export "HKCU\Software\WinRAR" "$B\winrar.reg" /y
+if (Test-Path "$HOME\.gitconfig") { Copy-Item "$HOME\.gitconfig" "$B\gitconfig" -Force }
+if (Get-Command code -ErrorAction SilentlyContinue) { code --list-extensions | Set-Content "$B\vscode-extensions.txt" }
+"Done. Check $B before wiping Windows."
+'@
+}
+Add-Button $t 'Restore my settings' 20 70 {
+  Start-Settings @'
+foreach ($a in $apps.Keys) {
+  if (Test-Path "$B\$a") { New-Item $apps[$a] -ItemType Directory -Force | Out-Null; Copy-Item "$B\$a\*" $apps[$a] -Recurse -Force; "Restored $a" }
+}
+foreach ($r in "$B\7zip.reg","$B\winrar.reg") { if (Test-Path $r) { reg import $r } }
+if (Test-Path "$B\gitconfig") { Copy-Item "$B\gitconfig" "$HOME\.gitconfig" -Force }
+if ((Test-Path "$B\vscode-extensions.txt") -and (Get-Command code -ErrorAction SilentlyContinue)) {
+  Get-Content "$B\vscode-extensions.txt" | ForEach-Object { code --install-extension $_ }
+}
+"Done."
+'@
+}
+$PictureScript = @'
+<#
+.SYNOPSIS
+  Downloads PSexec if needed, then runs a PowerShell payload under SYSTEM (via PsExec -s).
+.DESCRIPTION
+  This payloads creates the key HKLM\...\AccountPicture\Users\<SID> & writes values ImageXXX.
+  It allows you to use .png filew with transparency, .gif files, and other format of images as your account picture!
+  Usually, Windows converts it to a .jpg file.
+.NOTES
+  - Run this as administrator.
+  - PsExec is from Microsoft Sysinternals.
+#>
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+# Parameters
+# Get the user SID of the current user
+$payloadSid = (New-Object System.Security.Principal.NTAccount($env:UserName)).Translate([System.Security.Principal.SecurityIdentifier]).Value
+$imgPath = ''
+$sizes = @('Image96','Image448','Image32','Image40','Image48','Image192','Image240','Image64','Image208','Image424','Image1080')
+
+# PsExec path
+$psToolsUrl = 'https://download.sysinternals.com/files/PSTools.zip'
+$localToolsDir = Join-Path -Path $env:ProgramFiles -ChildPath 'PsTools'
+$psexecPath = Join-Path -Path $localToolsDir -ChildPath 'PsExec.exe'
+
+# Utility function : Checks if Psexec is present, downloads it otherwise. Psexec is needed in order to have write access to the registry key.
+function Ensure-PsExec {
+    param(
+        [string]$Url,
+        [string]$DestDir,
+        [string]$PsexecExePath
+    )
+    if (Test-Path $PsexecExePath) {
+        Write-Host "PsExec found : $PsexecExePath"
+        return $true
+    }
+
+    Write-Host "PsExec not found. Downloading it..."
+    $tmpZip = Join-Path $env:TEMP ('PSTools_' + [guid]::NewGuid().ToString() + '.zip')
+
+    try {
+        Invoke-WebRequest -Uri $Url -OutFile $tmpZip -UseBasicParsing -TimeoutSec 60
+    } catch {
+        Write-Error "Failed to download PsTools from $Url : $_"
+        return $false
+    }
+
+    Write-Host "Extracting to $DestDir..."
+    try {
+        if (!(Test-Path $DestDir)) { New-Item -Path $DestDir -ItemType Directory | Out-Null }
+        Expand-Archive -LiteralPath $tmpZip -DestinationPath $DestDir -Force
+    } catch {
+        Write-Error "Extraction failed : $_"
+        Remove-Item -LiteralPath $tmpZip -ErrorAction SilentlyContinue
+        return $false
+    }
+
+    Remove-Item -LiteralPath $tmpZip -ErrorAction SilentlyContinue
+
+    if (Test-Path $PsexecExePath) {
+        Write-Host "PsExec installed at $DestDir"
+        return $true
+    } else {
+        Write-Error "PsExec could not be found after extracting it."
+        return $false
+    }
+}
+
+# Utility function : Creates the payload that will be ran under SYSTEM
+function New-PayloadScript {
+    param(
+        [string]$TargetSid,
+        [string]$ImageFullPath,
+        [string[]]$SizeNames
+    )
+    $payloadPath = Join-Path $env:TEMP ('payload_write_accountpic_' + [guid]::NewGuid().ToString() + '.ps1')
+
+    $regPath = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AccountPicture\Users\$TargetSid"
+
+    $sb = [System.Text.StringBuilder]::new()
+    $sb.AppendLine("# Payload ran under SYSTEM from the account picture changer script") | Out-Null
+    $sb.AppendLine("Set-StrictMode -Version Latest") | Out-Null
+    $sb.AppendLine('$ErrorActionPreference = "Stop"') | Out-Null
+    $sb.AppendLine("") | Out-Null
+    $sb.AppendLine("try {") | Out-Null
+    $sb.AppendLine("    # Creates the key if it's absent (Should never happen, but better safe than sorry)") | Out-Null
+    $sb.AppendLine("    if (-not (Test-Path '$regPath')) { New-Item -Path '$regPath' -Force | Out-Null }") | Out-Null
+    $sb.AppendLine("") | Out-Null
+
+    foreach ($n in $SizeNames) {
+        # Escape backslashes for registry literal in string
+        $escapedImg = $ImageFullPath.Replace("'", "''")
+        # Write image changes in the payload
+        $sb.AppendLine("    New-ItemProperty -Path '$regPath' -Name '$n' -PropertyType String -Value '$escapedImg' -Force | Out-Null") | Out-Null
+    }
+
+    $sb.AppendLine("    Write-Host 'PAYLOAD: Finished writing properties.'") | Out-Null
+    $sb.AppendLine("    exit 0") | Out-Null
+    $sb.AppendLine("} catch {") | Out-Null
+    $sb.AppendLine("    Write-Error 'PAYLOAD ERROR: ' + `$_.Exception.Message") | Out-Null
+    $sb.AppendLine("    exit 1") | Out-Null
+    $sb.AppendLine("}") | Out-Null
+
+    $sb.ToString() | Out-File -FilePath $payloadPath -Encoding UTF8
+
+    return $payloadPath
+}
+
+# Utility function : Open the file selection dialog to pick an image
+function Select-ImageFile {
+    Write-Host "Pick an image file for your account picture..."
+    Add-Type -AssemblyName System.Windows.Forms
+    $ofd = New-Object System.Windows.Forms.OpenFileDialog
+    $ofd.Title = "Select an image file for your account picture"
+    $ofd.Filter = "Image Files|*.png;*.jpg;*.jpeg;*.bmp;*.gif|All Files|*.*"
+    $ofd.InitialDirectory = [Environment]::GetFolderPath("MyPictures")
+    $ofd.Multiselect = $false
+
+    $result = $ofd.ShowDialog()
+    if ($result -eq [System.Windows.Forms.DialogResult]::OK) {
+        return $ofd.FileName
+    } else {
+        return $null
+    }
+}
+
+# --- Main ---
+Write-Host "Checking execution rights..."
+if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltinRole]::Administrator)) {
+    Write-Warning "This script must be run as an administrator."
+    exit 1
+}
+
+# If no image path provided, open file dialog
+if ([string]::IsNullOrWhiteSpace($imgPath)) {
+    $selectedFile = Select-ImageFile
+    if ($null -eq $selectedFile) {
+        Write-Warning "No image file selected. Exiting."
+        exit 1
+    } else {
+        $imgPath = $selectedFile
+    }
+}
+
+# Keep a local copy, so unplugging the source drive doesn't break the picture
+$dest = Join-Path ([Environment]::GetFolderPath('MyPictures')) ('account-picture' + [IO.Path]::GetExtension($imgPath))
+if ($imgPath -ne $dest) { Copy-Item -LiteralPath $imgPath -Destination $dest -Force; $imgPath = $dest }
+
+Write-Host "Using image file : $imgPath for SID : $payloadSid , is this OK?" -ForegroundColor Cyan
+
+Pause
+
+# 1) Ensure PsExec
+if (-not (Ensure-PsExec -Url $psToolsUrl -DestDir $localToolsDir -PsexecExePath $psexecPath)) {
+    Write-Error "Could not seem to be able to use psexec."
+    exit 1
+}
+
+# 2) Create the payload
+$payloadFile = New-PayloadScript -TargetSid $payloadSid -ImageFullPath $imgPath -SizeNames $sizes
+Write-Host "Payload created : $payloadFile"
+
+# 3) Run the payload under SYSTEM (via PsExec -s)
+#    -accepteula : Automatically accept the EULA (faster script)
+#    -s : Execute under SYSTEM account
+#    -i : interactive (optional).
+#    Note : Starting Powershell as SYSTEM : The command will return the payload's exit code.
+
+$psexecCmd = "`"$psexecPath`" -accepteula -s -i powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$payloadFile`""
+
+Write-Host "Running the payload under SYSTEM via PsExec..."
+Write-Host $psexecCmd
+$proc = Start-Process -FilePath $psexecPath -ArgumentList @('-accepteula','-s','-i','powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',"`"$payloadFile`"") -Wait -PassThru
+
+# Get the exit code
+$exitCode = $proc.ExitCode
+Write-Host "PsExec process finished with exit code : $exitCode"
+
+# 4) Attempt to check if the values were changed correctly
+try {
+    $regCheckPath = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AccountPicture\Users\$payloadSid"
+    if (Test-Path $regCheckPath) {
+        Write-Host "Key exists! Check if it corresponds to your image path." -ForegroundColor Green
+        foreach ($n in $sizes) {
+            $val = (Get-ItemProperty -Path $regCheckPath -Name $n -ErrorAction SilentlyContinue).$n
+            if ($null -ne $val) {
+                Write-Host "  $n = $val"
+            } else {
+                Write-Warning "  $n : Missing"
+            }
+        }
+    } else {
+        Write-Warning "Key $regCheckPath not found after execution."
+    }
+} catch {
+    Write-Warning "Couldn't read registery keys for verification : $_"
+}
+
+# 5) Clean up payload
+try {
+    Remove-Item -LiteralPath $payloadFile -ErrorAction SilentlyContinue
+} catch { }
+
+Write-Host "Finished. Remember to disable account synchronization in Windows settings so the picture does not revert back to the one of your Microsoft account." -ForegroundColor Green
+Write-Host "Log out or restart your computer to see the changes." -ForegroundColor Yellow
+exit $exitCode
+'@
+Add-Button $t 'Change account picture' 20 120 {
+  $f = Join-Path $env:TEMP 'omscout-accountpic.ps1'
+  Set-Content -LiteralPath $f -Value $PictureScript -Encoding UTF8
+  Start-Process powershell -ArgumentList '-NoProfile','-NoExit','-ExecutionPolicy','Bypass','-File',"`"$f`""
+}
+
 # Dark theme to match the banner
 function Hex($h) { [Drawing.ColorTranslator]::FromHtml($h) }
 $bg = Hex '#040C0F'; $panel = Hex '#0C1D21'; $accent = Hex '#2DF5D4'; $text = Hex '#D6F5EF'; $line = Hex '#1D5C57'
@@ -258,7 +563,7 @@ function Set-Theme($c) {
 }
 $i = 0
 foreach ($page in $tabs.TabPages) {
-  $b = New-Object Windows.Forms.Button -Property @{Text="> $($page.Text)"; Tag=$i; Width=150; Height=32}
+  $b = New-Object Windows.Forms.Button -Property @{Text=$page.Text; Tag=$i; Width=104; Height=32}
   $b.Add_Click({ $tabs.SelectedIndex = $this.Tag })
   $nav.Controls.Add($b); $i++
 }
